@@ -1,0 +1,47 @@
+name: update pin
+
+on:
+  schedule:
+    # Four times a day; the vendor replaces the DMG in place at arbitrary times.
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-pin
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Refresh pin.nix
+        run: ./scripts/update.sh
+
+      - name: Evaluate the Darwin package
+        # Linux cannot build the app; evaluating the derivation still catches
+        # broken pins and Nix changes before a consumer locks this flake.
+        run: nix eval --raw .#packages.aarch64-darwin.default.drvPath >/dev/null
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- pin.nix; then
+            echo "pin.nix is unchanged"
+            exit 0
+          fi
+          version=$(nix eval --raw -f pin.nix version)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pin.nix
+          git commit -m "chore(pin): ego-lite $version"
+          git push
