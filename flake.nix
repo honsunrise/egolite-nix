@@ -12,7 +12,12 @@
       packages = lib.genAttrs [ "aarch64-darwin" ] (
         system:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
+          # The vendor bundle is unfree; allow exactly this package so the
+          # repository evaluates and builds on its own.
+          pkgs = import nixpkgs {
+            inherit system;
+            config.allowUnfreePredicate = pkg: lib.getName pkg == "ego-lite";
+          };
           ego-lite = pkgs.callPackage ./package.nix {
             pin = import ./pin.nix;
           };
